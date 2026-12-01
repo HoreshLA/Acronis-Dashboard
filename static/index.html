@@ -318,29 +318,153 @@
     }
     const xml = s => String(s ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
     const colName = n => { let s = ""; n++; while (n) { n--; s = String.fromCharCode(65 + n % 26) + s; n = Math.floor(n / 26); } return s; };
+    const S = { title:1, note:2, group:3, head:4, name:5, num:6, dim:7, text:8, textDim:9, money:10, totName:11, totNum:12, totMoney:13, totText:14, nameStart:15, numStart:16, dimStart:17, textStart:18, textDimStart:19, moneyStart:20, headMoney:21 };
+    function stylesXml() {
+      const font = (b, sz, rgb) => `<font>${b ? "<b/>" : ""}<sz val="${sz}"/><color rgb="${rgb}"/><name val="Calibri"/></font>`;
+      const fill = rgb => `<fill><patternFill patternType="solid"><fgColor rgb="${rgb}"/><bgColor rgb="${rgb}"/></patternFill></fill>`;
+      const side = (style, rgb) => `<left style="${style}"><color rgb="${rgb}"/></left><right style="${style}"><color rgb="${rgb}"/></right><top style="${style}"><color rgb="${rgb}"/></top><bottom style="${style}"><color rgb="${rgb}"/></bottom>`;
+      const xf = (fontId, fillId, borderId, align, num) => `<xf numFmtId="${num || 0}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"${num ? ` applyNumberFormat="1"` : ""}><alignment horizontal="${align}" vertical="center" readingOrder="2"/></xf>`;
+      const xfs = [
+        `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`,
+        xf(1, 2, 0, "center"),
+        xf(2, 0, 0, "right"),
+        xf(3, 3, 1, "center"),
+        xf(4, 4, 1, "center"),
+        xf(5, 6, 1, "right"),
+        xf(5, 6, 1, "center"),
+        xf(6, 6, 1, "center"),
+        xf(5, 6, 1, "center"),
+        xf(6, 6, 1, "center"),
+        xf(5, 5, 1, "center", 164),
+        xf(7, 7, 1, "right"),
+        xf(7, 7, 1, "center"),
+        xf(7, 5, 1, "center", 164),
+        xf(7, 7, 1, "center"),
+        xf(5, 6, 2, "right"),
+        xf(5, 6, 2, "center"),
+        xf(6, 6, 2, "center"),
+        xf(5, 6, 2, "center"),
+        xf(6, 6, 2, "center"),
+        xf(5, 5, 2, "center", 164),
+        xf(7, 5, 1, "center"),
+      ];
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00 &quot;₪&quot;"/></numFmts><fonts count="9"><font><sz val="11"/><name val="Calibri"/></font>${font(1, 18, "FFFFFFFF")}${font(0, 11, "FF52637C")}${font(1, 12, "FFFFFFFF")}${font(1, 11, "FFE7EEF8")}${font(0, 11, "FF172842")}${font(0, 11, "FF9AA8BA")}${font(1, 11, "FF172842")}${font(1, 11, "FF047857")}</fonts><fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill("FF152033")}${fill("FF243656")}${fill("FF1B2A42")}${fill("FFE5F6EE")}${fill("FFFFFFFF")}${fill("FFE8EEF6")}</fills><borders count="3"><border/><border>${side("thin", "FFD5DEEA")}</border><border><left style="thin"><color rgb="FFD5DEEA"/></left><right style="thin"><color rgb="FFD5DEEA"/></right><top style="medium"><color rgb="FF3E5878"/></top><bottom style="thin"><color rgb="FFD5DEEA"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    }
+    const cell = (ref, style, value, kind) => kind === "n"
+      ? `<c r="${ref}" s="${style}"><v>${value}</v></c>`
+      : kind === "f"
+        ? `<c r="${ref}" s="${style}"><f>${value.f}</f><v>${value.v}</v></c>`
+        : `<c r="${ref}" s="${style}" t="inlineStr"><is><t>${xml(value)}</t></is></c>`;
+    const xrow = (r, cells, h) => `<row r="${r}" ht="${h}" customHeight="1">${cells.join("")}</row>`;
+    function worksheet({ tab, cols, rows, merges, freeze, filter, last }) {
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><tabColor rgb="${tab}"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}"/><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="${freeze}" topLeftCell="A${freeze + 1}" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${cols}</cols><sheetData>${rows}</sheetData>${filter ? `<autoFilter ref="${filter}"/>` : ""}${merges.length ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : ""}<pageMargins left="0.4" right="0.4" top="0.55" bottom="0.4" header="0.2" footer="0.25"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>אקרוניס · אגוז מערכות</oddFooter></headerFooter></worksheet>`;
+    }
     function exportXlsx() {
       const list = shown();
-      const grid = [["לקוח", ...HEADS, "שימוש", "חיוב", "מחיר"]];
-      const push = (name, counts, use, bill, price) => grid.push([name, ...counts, use, bill, price]);
-      for (const r of list) push(r.name, KEYS.map(k => r.counts[k] || 0), storageText(r.storage_bytes), billedText(r.billed_bytes), r.price || 0);
-      push("סה״כ (" + list.length + ")", KEYS.map(k => list.reduce((s, r) => s + (r.counts[k] || 0), 0)),
-        storageText(list.reduce((s, r) => s + r.storage_bytes, 0)),
-        billedText(list.reduce((s, r) => s + (r.billed_bytes || 0), 0)),
-        list.reduce((s, r) => s + r.price, 0));
-      const sheet = grid.map((row, ri) => `<row r="${ri + 1}">` + row.map((v, ci) => {
-        const ref = colName(ci) + (ri + 1);
-        const num = ri > 0 && ((ci >= 1 && ci <= 6) || ci === 9);
-        const val = ci === 9 ? (Number(v) || 0).toFixed(2) : (Number(v) || 0);
-        return num ? `<c r="${ref}"><v>${val}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${xml(v)}</t></is></c>`;
-      }).join("") + `</row>`).join("");
+      const when = (el("print-meta").textContent || "").replace(/^אקרוניס — /, "");
+      const note = (when ? "עודכן " + when + "   ·   " : "") + "האחסון מחויב בקפיצות של 500 GB כלפי מעלה, ₪0.30 לכל GB מחויב";
+      const span = (r, from, to, style, text, h) => {
+        const cells = [];
+        for (let c = from; c <= to; c++) cells.push(cell(colName(c) + r, style, c === from ? text : "", "s"));
+        return cells;
+      };
+      const head = [...span(1, 0, 9, S.title, "אקרוניס — לקוחות", 32), ...span(2, 0, 9, S.note, note, 20)];
+      const groups = [
+        cell("A3", S.group, "", "s"),
+        ...span(3, 1, 6, S.group, "מוצר"),
+        ...span(3, 7, 8, S.group, "אחסון"),
+        cell("J3", S.headMoney, "מחיר", "s"),
+      ];
+      const labels = ["לקוח", ...HEADS, "שימוש", "חיוב", "מחיר"].map((name, c) => cell(colName(c) + "4", c === 9 ? S.headMoney : S.head, name, "s"));
+      const body = [];
+      list.forEach((r, i) => {
+        const rr = 5 + i;
+        const counts = KEYS.map(k => r.counts[k] || 0);
+        body.push(xrow(rr, [
+          cell("A" + rr, S.name, r.name, "s"),
+          ...counts.map((n, c) => cell(colName(c + 1) + rr, n ? S.num : S.dim, n, "n")),
+          cell("H" + rr, r.storage_bytes ? S.text : S.textDim, storageText(r.storage_bytes), "s"),
+          cell("I" + rr, r.billed_bytes ? S.text : S.textDim, billedText(r.billed_bytes), "s"),
+          cell("J" + rr, S.money, (Number(r.price) || 0).toFixed(2), "n"),
+        ], 20));
+      });
+      const last = 4 + list.length;
+      const tot = last + 1;
+      const sum = (col, value) => cell(col + tot, col === "J" ? S.totMoney : S.totNum, list.length ? { f: `SUBTOTAL(109,${col}5:${col}${last})`, v: value } : value, list.length ? "f" : "n");
+      body.push(xrow(tot, [
+        cell("A" + tot, S.totName, "סה״כ (" + list.length + ")", "s"),
+        ...KEYS.map((k, c) => sum(colName(c + 1), list.reduce((s, r) => s + (r.counts[k] || 0), 0))),
+        cell("H" + tot, S.totText, storageText(list.reduce((s, r) => s + r.storage_bytes, 0)), "s"),
+        cell("I" + tot, S.totText, billedText(list.reduce((s, r) => s + (r.billed_bytes || 0), 0)), "s"),
+        sum("J", list.reduce((s, r) => s + (r.price || 0), 0).toFixed(2)),
+      ], 22));
+      const tableRows = [xrow(1, head.slice(0, 10), 32), xrow(2, head.slice(10), 20), xrow(3, groups, 22), xrow(4, labels, 22), ...body].join("");
+      const detail = [];
+      let rowNo = 4;
+      let priceSum = 0;
+      const at = (start, a, b) => start ? a : b;
+      list.forEach(r => (r.lines || []).forEach((l, li) => {
+        const start = li === 0;
+        const qty = l.qty == null ? null : Number(l.qty) || 0;
+        const quiet = !qty && !l.storage_bytes && !l.price;
+        const use = storageText(l.storage_bytes);
+        const bill = l.key === "storage" ? billedText(l.billed_bytes) : "—";
+        const priced = Number(l.price) || 0;
+        priceSum += priced;
+        const rr = rowNo;
+        detail.push(xrow(rr, [
+          cell("A" + rr, at(start, S.nameStart, S.name), r.name, "s"),
+          cell("B" + rr, at(start, quiet ? S.textDimStart : S.textStart, quiet ? S.textDim : S.text), l.name, "s"),
+          qty == null
+            ? cell("C" + rr, at(start, S.textDimStart, S.textDim), "—", "s")
+            : cell("C" + rr, at(start, qty ? S.numStart : S.dimStart, qty ? S.num : S.dim), qty, "n"),
+          cell("D" + rr, at(start, use === "—" ? S.textDimStart : S.textStart, use === "—" ? S.textDim : S.text), use, "s"),
+          cell("E" + rr, at(start, bill === "—" ? S.textDimStart : S.textStart, bill === "—" ? S.textDim : S.text), bill, "s"),
+          l.key === "storage"
+            ? cell("F" + rr, at(start, S.textStart, S.text), "₪0.30 ל-GB", "s")
+            : (l.unit
+              ? cell("F" + rr, at(start, S.moneyStart, S.money), Number(l.unit).toFixed(2), "n")
+              : cell("F" + rr, at(start, S.textDimStart, S.textDim), "—", "s")),
+          cell("G" + rr, at(start, priced ? S.moneyStart : S.dimStart, priced ? S.money : S.dim), priced.toFixed(2), "n"),
+        ], 20));
+        rowNo++;
+      }));
+      const dLast = Math.max(3, rowNo - 1);
+      const dTot = rowNo;
+      detail.unshift(
+        xrow(1, span(1, 0, 6, S.title, "אקרוניס — פירוט"), 32),
+        xrow(2, span(2, 0, 6, S.note, note), 20),
+        xrow(3, ["לקוח", "מוצר", "כמות", "אחסון", "חיוב", "מחיר יחידה", "סה״כ"].map((name, c) => cell(colName(c) + "3", c === 6 ? S.headMoney : S.head, name, "s")), 22),
+      );
+      detail.push(xrow(dTot, [
+        cell("A" + dTot, S.totName, "סה״כ", "s"),
+        cell("B" + dTot, S.totText, "", "s"),
+        cell("C" + dTot, S.totText, "", "s"),
+        cell("D" + dTot, S.totText, "", "s"),
+        cell("E" + dTot, S.totText, "", "s"),
+        cell("F" + dTot, S.totText, "", "s"),
+        cell("G" + dTot, S.totMoney, rowNo > 4 ? { f: `SUBTOTAL(109,G4:G${dLast})`, v: priceSum.toFixed(2) } : priceSum.toFixed(2), rowNo > 4 ? "f" : "n"),
+      ], 22));
       const enc = new TextEncoder();
       const file = (name, text) => ({ name, data: enc.encode(text) });
+      const tableCols = `<col min="1" max="1" width="30" customWidth="1"/><col min="2" max="7" width="12" customWidth="1"/><col min="8" max="9" width="14" customWidth="1"/><col min="10" max="10" width="16" customWidth="1"/>`;
+      const detailCols = `<col min="1" max="1" width="28" customWidth="1"/><col min="2" max="2" width="26" customWidth="1"/><col min="3" max="3" width="12" customWidth="1"/><col min="4" max="5" width="14" customWidth="1"/><col min="6" max="7" width="16" customWidth="1"/>`;
       const blob = new Blob([zipStore([
-        file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`),
+        file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`),
         file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
-        file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="אקרוניס" sheetId="1" r:id="rId1"/></sheets></workbook>`),
-        file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
-        file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><cols><col min="1" max="1" width="32" customWidth="1"/><col min="2" max="10" width="12" customWidth="1"/></cols><sheetData>${sheet}</sheetData></worksheet>`),
+        file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="טבלה" sheetId="1" r:id="rId1"/><sheet name="פירוט" sheetId="2" r:id="rId2"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>`),
+        file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
+        file("xl/styles.xml", stylesXml()),
+        file("xl/worksheets/sheet1.xml", worksheet({
+          tab: "FF152033", cols: tableCols, rows: tableRows, freeze: 4, last: "J" + tot,
+          filter: list.length ? `A4:J${last}` : "",
+          merges: ["A1:J1", "A2:J2", "B3:G3", "H3:I3"],
+        })),
+        file("xl/worksheets/sheet2.xml", worksheet({
+          tab: "FF047857", cols: detailCols, rows: detail.join(""), freeze: 3, last: "G" + dTot,
+          filter: rowNo > 4 ? `A3:G${dLast}` : "",
+          merges: ["A1:G1", "A2:G2"],
+        })),
       ])], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
