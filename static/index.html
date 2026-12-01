@@ -43,6 +43,9 @@
     .brand h1 { font-size:18px; margin:0; font-weight:700; }
     .brand p { font-size:13px; margin:2px 0 0; color:var(--muted); }
     .controls { display:flex; align-items:center; gap:10px; }
+    .exports { display:none; align-items:center; gap:8px; }
+    body.ready .exports { display:flex; }
+    .only-print { display:none; }
     .meta { font-size:13px; color:var(--muted); }
     .btn { background:var(--card); color:var(--txt); border:1px solid var(--split);
       border-radius:8px; padding:8px 12px; font-size:14px; cursor:pointer; }
@@ -91,6 +94,17 @@
     .subtbl th { color:var(--muted); font-size:12px; background:transparent; }
     .empty { padding:28px; text-align:center; color:var(--muted); }
     @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+    @media print {
+      header, .hint, .tools, .plus, tr.detail, .exports { display:none !important; }
+      .only-print { display:block; margin:0 0 8px; font-size:14px; }
+      body, main, .panel { background:#fff; color:#172842; box-shadow:none; }
+      main { max-width:none; padding:0; }
+      .panel { border:none; padding:0; }
+      table.bill th, table.bill td, table.bill td.name, table.bill th.name { position:static; color:#172842; background:#fff !important; }
+      table.bill th { background:#e8eef6 !important; }
+      table.bill td.dim { color:#b7c3d4; }
+      @page { size:A4 landscape; margin:10mm; }
+    }
   </style>
 </head>
 <body>
@@ -108,6 +122,10 @@
         <span class="meta" id="meta"></span>
         <button class="btn" id="refresh" type="button" title="רענון">↻</button>
         <button class="btn" id="theme" type="button" title="מצב בהיר או כהה">◐</button>
+        <span class="exports">
+          <button class="btn" id="xlsx" type="button" title="ייצוא לאקסל">Excel</button>
+          <button class="btn" id="pdf" type="button" title="ייצוא ל-PDF">PDF</button>
+        </span>
       </div>
     </div>
   </header>
@@ -122,8 +140,9 @@
       </form>
     </section>
     <section class="panel" id="app" hidden>
+      <p class="only-print" id="print-meta"></p>
       <p class="hint">המספרים נמשכים מאקרוניס כל 6 שעות. האחסון מחויב בקפיצות של 500 GB כלפי מעלה, ₪0.30 לכל GB מחויב.</p>
-      <input type="search" id="q" placeholder="חיפוש לקוח…" autocomplete="off">
+      <input class="tools" type="search" id="q" placeholder="חיפוש לקוח…" autocomplete="off">
       <div class="wrap" id="wrap"><div class="empty">טוען לקוחות מאקרוניס…</div></div>
     </section>
   </main>
@@ -150,27 +169,30 @@
 
     const ltr = s => `<span dir="ltr">${s}</span>`;
     const money = n => ltr("₪" + Number(n || 0).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-    function storage(bytes) {
+    function storageText(bytes) {
       if (!bytes) return "—";
       const gb = bytes / 1024 ** 3;
-      const text = gb >= 1024
+      return gb >= 1024
         ? (gb / 1024).toLocaleString("he-IL", { maximumFractionDigits: 2 }) + " TB"
         : gb.toLocaleString("he-IL", { maximumFractionDigits: gb < 10 ? 2 : 1 }) + " GB";
-      return ltr(text);
     }
-    function billed(bytes) {
+    function billedText(bytes) {
       if (!bytes) return "—";
       const gb = bytes / 1e9;
       const tb = gb / 1000;
-      const text = tb >= 1
+      return tb >= 1
         ? tb.toLocaleString("he-IL", { maximumFractionDigits: 1 }) + " TB"
         : gb.toLocaleString("he-IL", { maximumFractionDigits: 0 }) + " GB";
-      return ltr(text);
+    }
+    const storage = bytes => storageText(bytes) === "—" ? "—" : ltr(storageText(bytes));
+    const billed = bytes => billedText(bytes) === "—" ? "—" : ltr(billedText(bytes));
+    function shown() {
+      const q = (el("q").value || "").trim();
+      return rows.filter(r => !q || r.name.includes(q));
     }
 
     function render() {
-      const q = (el("q").value || "").trim();
-      const list = rows.filter(r => !q || r.name.includes(q));
+      const list = shown();
       if (!list.length) { el("wrap").innerHTML = '<div class="empty">אין לקוחות להצגה.</div>'; return; }
       const head = HEADS.map((h, n) => `<th class="${n ? "col" : "split"}">${h}</th>`).join("");
       const body = list.map((r, i) => {
@@ -256,12 +278,82 @@
       try { sessionStorage.setItem("acronis-site-pass", password); } catch (e) {}
       el("gate").hidden = true;
       el("app").hidden = false;
+      document.body.classList.add("ready");
       rows = json.customers || [];
       el("meta").textContent = "עודכן " + (json.fetched_at || "");
+      el("print-meta").textContent = "אקרוניס — " + (json.fetched_at || "");
       render();
     }
 
+    const CRC = (() => {
+      const t = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        t[i] = c;
+      }
+      return buf => { let c = ~0; for (const b of buf) c = t[(c ^ b) & 255] ^ (c >>> 8); return (~c) >>> 0; };
+    })();
+    const u16 = n => { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, n, true); return b; };
+    const u32 = n => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n, true); return b; };
+    function concat(chunks) {
+      const out = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
+      let o = 0;
+      for (const c of chunks) { out.set(c, o); o += c.length; }
+      return out;
+    }
+    function zipStore(files) {
+      const enc = new TextEncoder();
+      const local = [], central = [];
+      let offset = 0;
+      for (const f of files) {
+        const name = enc.encode(f.name);
+        const crc = CRC(f.data);
+        local.push(concat([u32(0x04034b50), u16(20), u16(0), u16(0), u16(0), u16(0), u32(crc), u32(f.data.length), u32(f.data.length), u16(name.length), u16(0), name, f.data]));
+        central.push(concat([u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(0), u16(0), u32(crc), u32(f.data.length), u32(f.data.length), u16(name.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset), name]));
+        offset += local[local.length - 1].length;
+      }
+      const dir = concat(central);
+      return concat([...local, dir, u32(0x06054b50), u16(0), u16(0), u16(files.length), u16(files.length), u32(dir.length), u32(offset), u16(0)]);
+    }
+    const xml = s => String(s ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    const colName = n => { let s = ""; n++; while (n) { n--; s = String.fromCharCode(65 + n % 26) + s; n = Math.floor(n / 26); } return s; };
+    function exportXlsx() {
+      const list = shown();
+      const grid = [["לקוח", ...HEADS, "שימוש", "חיוב", "מחיר"]];
+      const push = (name, counts, use, bill, price) => grid.push([name, ...counts, use, bill, price]);
+      for (const r of list) push(r.name, KEYS.map(k => r.counts[k] || 0), storageText(r.storage_bytes), billedText(r.billed_bytes), r.price || 0);
+      push("סה״כ (" + list.length + ")", KEYS.map(k => list.reduce((s, r) => s + (r.counts[k] || 0), 0)),
+        storageText(list.reduce((s, r) => s + r.storage_bytes, 0)),
+        billedText(list.reduce((s, r) => s + (r.billed_bytes || 0), 0)),
+        list.reduce((s, r) => s + r.price, 0));
+      const sheet = grid.map((row, ri) => `<row r="${ri + 1}">` + row.map((v, ci) => {
+        const ref = colName(ci) + (ri + 1);
+        const num = ri > 0 && ((ci >= 1 && ci <= 6) || ci === 9);
+        const val = ci === 9 ? (Number(v) || 0).toFixed(2) : (Number(v) || 0);
+        return num ? `<c r="${ref}"><v>${val}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${xml(v)}</t></is></c>`;
+      }).join("") + `</row>`).join("");
+      const enc = new TextEncoder();
+      const file = (name, text) => ({ name, data: enc.encode(text) });
+      const blob = new Blob([zipStore([
+        file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`),
+        file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
+        file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="אקרוניס" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+        file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
+        file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><cols><col min="1" max="1" width="32" customWidth="1"/><col min="2" max="10" width="12" customWidth="1"/></cols><sheetData>${sheet}</sheetData></worksheet>`),
+      ])], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "acronis.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    }
+
     el("q").oninput = render;
+    el("xlsx").onclick = exportXlsx;
+    el("pdf").onclick = () => window.print();
     el("refresh").onclick = () => {
       const saved = sessionStorage.getItem("acronis-site-pass");
       if (saved) unlock(saved);
